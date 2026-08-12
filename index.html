@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AGNES.EXE // 2D AR</title>
+<style>
+:root{
+  --blue:#1768b0;--blue2:#2f8bd1;--silver:#d8dee8;--silver2:#f4f6fa;
+  --ink:#14233b;--cyan:#00a9c7;--green:#1a9d4b;--red:#c63b55;
+}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111827;color:var(--ink);font-family:Tahoma,Arial,sans-serif}
+#camera{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);background:#101827}
+#scene{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#landmarks{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle,transparent 48%,rgba(0,0,0,.22));z-index:5}
+#scan{position:fixed;inset:0;pointer-events:none;z-index:6;background:repeating-linear-gradient(0deg,rgba(255,255,255,.02) 0 1px,transparent 1px 4px)}
+#start{
+ position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;
+ width:min(520px,90vw);background:var(--silver2);border:2px solid #fff;
+ box-shadow:0 0 0 2px #66738a,10px 10px 0 #07101f99
+}
+.titlebar{background:linear-gradient(#4c9be0,#145a9f);color:#fff;font-weight:900;padding:7px 10px;text-shadow:1px 1px #123}
+.startbody{padding:22px;text-align:center}
+.startbody h1{margin:0 0 6px;font-size:22px}
+.startbody p{font-size:12px;line-height:1.5;margin:6px 0}
+.startbtn{margin-top:12px;padding:10px 22px;font-weight:900;color:#fff;border:2px outset #dbe6f4;background:linear-gradient(#4e9de0,#1763a8);cursor:pointer}
+.startbtn:disabled{opacity:.55;cursor:wait}
+#startmsg{font:12px monospace;margin-top:10px;min-height:18px}
+.hidden{display:none!important}
+.window{
+ position:fixed;z-index:12;background:rgba(239,244,250,.92);border:2px solid #fff;
+ box-shadow:0 0 0 1px #607087,5px 5px 0 #0005;backdrop-filter:blur(5px)
+}
+#status{left:12px;top:12px;width:min(350px,calc(100vw - 24px))}
+#gesture{left:12px;bottom:12px;width:min(300px,calc(100vw - 24px))}
+#help{right:12px;bottom:12px;width:min(350px,calc(100vw - 24px))}
+.wtitle{padding:6px 8px;color:#fff;font-weight:900;background:linear-gradient(#4c9be0,#145a9f);font-size:12px}
+.wbody{padding:8px;font:11px/1.45 monospace}
+.row{display:flex;justify-content:space-between;gap:15px}.ok{color:var(--green)}.warn{color:#a56b00}.bad{color:var(--red)}
+.big{font-size:20px;font-weight:900;color:#155fa5}
+#toast{position:fixed;z-index:20;left:50%;top:17%;transform:translateX(-50%);
+background:#f5f7fb;border:2px solid #fff;box-shadow:0 0 0 1px #59677e,5px 5px 0 #0005;
+padding:8px 12px;font:11px monospace;opacity:0;transition:opacity .15s;pointer-events:none}
+#toast.show{opacity:1}
+.badge{display:inline-block;padding:1px 5px;border:1px solid #607087;background:#fff}
+@media(max-width:700px){#help{display:none}.window{font-size:10px}}
+</style>
+</head>
+<body>
+<video id="camera" autoplay muted playsinline></video>
+<canvas id="scene"></canvas>
+<canvas id="landmarks"></canvas>
+<div id="vignette"></div><div id="scan"></div>
+
+<div id="start">
+  <div class="titlebar">AGNES.EXE // 2D REALITY INTERFACE</div>
+  <div class="startbody">
+    <h1>AGNES 2D AR SYSTEM</h1>
+    <p>Live camera + hand tracking + procedural 2D animation</p>
+    <p><span class="badge">LOCAL CAMERA</span> <span class="badge">NO BACKEND</span> <span class="badge">Y2K MODE</span></p>
+    <button id="startbtn" class="startbtn">START CAMERA</button>
+    <div id="startmsg">Camera is started before vision loads, so the page never waits on tracking.</div>
+  </div>
+</div>
+
+<div id="status" class="window hidden">
+  <div class="wtitle">AGNES.EXE // REALITY LINK</div>
+  <div class="wbody">
+    <div class="row"><span>CAMERA</span><b id="cam" class="warn">WAITING</b></div>
+    <div class="row"><span>HAND TRACKING</span><b id="track" class="warn">LOADING</b></div>
+    <div class="row"><span>HANDS</span><b id="hands">0</b></div>
+    <div class="row"><span>ANIMATION</span><b id="anim">IDLE</b></div>
+    <div class="row"><span>FPS</span><b id="fps">--</b></div>
+  </div>
+</div>
+
+<div id="gesture" class="window hidden">
+  <div class="wtitle">GESTURE BUS</div>
+  <div class="wbody"><div id="gname" class="big">IDLE</div><div id="gdesc">Show a hand to Agnes.</div></div>
+</div>
+
+<div id="help" class="window hidden">
+  <div class="wtitle">AGNES HELP // v1.0</div>
+  <div class="wbody">
+    ☝ <b>POINT</b> — Agnes follows your index<br>
+    🤏 <b>PINCH</b> — grab and move Agnes<br>
+    ✋ <b>PALM</b> — happy wave reaction<br>
+    ✊ <b>FIST</b> — alert / recoil<br>
+    ✌ <b>PEACE</b> — excited bounce<br>
+    🖐️🖐️ <b>TWO FINGERS TOGETHER</b> — Agnes climbs to them and sits<br>
+    <br>Tip: keep your hand 40–100 cm from the camera.
+  </div>
+</div>
+<div id="toast"></div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const video = $("camera"), scene = $("scene"), lmCanvas = $("landmarks");
+const ctx = scene.getContext("2d", {alpha:true});
+const lctx = lmCanvas.getContext("2d", {alpha:true});
+
+const S = {
+  camera:false, tracker:null, vision:false, hands:0, gesture:"IDLE",
+  x:.5, y:.58, targetX:.5, targetY:.58, platformX:.5, platformY:.6,
+  charX:.5, charY:.63, targetCharX:.5, targetCharY:.63,
+  state:"IDLE", stateAt:0, sit:false, lastVideoTime:-1, lastInfer:0,
+  fpsFrames:0, fpsAt:performance.now(), fps:0, toastAt:0
+};
+
+const img = new Image();
+img.src = "./assets/agnes.png";
+let imageReady=false;
+img.onload=()=>{imageReady=true};
+img.onerror=()=>showFatal("AGNES image could not load. Make sure assets/agnes.png is in the repository.");
+
+function setStatus(id, text, cls="warn"){ const e=$(id); e.textContent=text; e.className=cls; }
+function showFatal(msg){
+  $("startmsg").textContent = msg;
+  $("startmsg").className = "bad";
+}
+function toast(msg){
+  $("toast").textContent=msg; $("toast").classList.add("show"); S.toastAt=performance.now();
+}
+function hideStart(){ $("start").classList.add("hidden"); ["status","gesture","help"].forEach(id=>$(id).classList.remove("hidden")); }
+
+function resize(){
+  const d=Math.min(devicePixelRatio||1,1.75);
+  scene.width=innerWidth*d; scene.height=innerHeight*d;
+  scene.style.width=innerWidth+"px"; scene.style.height=innerHeight+"px";
+  lmCanvas.width=innerWidth*d; lmCanvas.height=innerHeight*d;
+  lmCanvas.style.width=innerWidth+"px"; lmCanvas.style.height=innerHeight+"px";
+  ctx.setTransform(d,0,0,d,0,0);
+  lctx.setTransform(d,0,0,d,0,0);
+}
+addEventListener("resize",resize); resize();
+
+async function startCamera(){
+  if(!navigator.mediaDevices?.getUserMedia){
+    throw new Error("Camera API unavailable. Open the GitHub Pages HTTPS URL (not file://).");
+  }
+  const stream=await navigator.mediaDevices.getUserMedia({
+    video:{facingMode:"user",width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},
+    audio:false
+  });
+  video.srcObject=stream;
+  await video.play();
+  S.camera=true; setStatus("cam","ACTIVE","ok");
+}
+
+async function loadVision(){
+  setStatus("track","LOADING","warn");
+  try{
+    const mod=await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/+esm");
+    const {FilesetResolver,HandLandmarker}=mod;
+    const vision=await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
+    );
+    const modelURL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+    let tracker=null, last=null;
+    for(const delegate of ["GPU","CPU"]){
+      try{
+        tracker=await HandLandmarker.createFromOptions(vision,{
+          baseOptions:{modelAssetPath:modelURL,delegate},
+          runningMode:"VIDEO", numHands:2,
+          minHandDetectionConfidence:.45,
+          minHandPresenceConfidence:.45,
+          minTrackingConfidence:.45
+        });
+        break;
+      }catch(e){ last=e; console.warn(delegate,e); }
+    }
+    if(!tracker) throw last || new Error("Hand Landmarker could not initialize.");
+    S.tracker=tracker; S.vision=true; setStatus("track","READY","ok");
+    $("startmsg").textContent="Reality link online.";
+  }catch(e){
+    // Camera remains fully usable. Tracking failure never blocks the app.
+    console.error(e);
+    setStatus("track","OFFLINE","bad");
+    $("gdesc").textContent="Camera is working, but hand tracking could not load. Check internet access, then refresh.";
+    $("startmsg").textContent="Camera is active. Vision could not load; the app is still running.";
+  }
+}
+
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function up(lm,tip,pip){return lm[tip].y < lm[pip].y-.018}
+function classify(lm){
+  const i=up(lm,8,6), m=up(lm,12,10), r=up(lm,16,14), p=up(lm,20,18);
+  const pinch=dist(lm[4],lm[8])<.075;
+  const twoClose=i&&m&&dist(lm[8],lm[12])<.095 && !r&&!p;
+  if(twoClose) return "TWO_FINGERS";
+  if(pinch) return "PINCH";
+  if(i&&!m&&!r&&!p) return "POINT";
+  if(i&&m&&!r&&!p) return "PEACE";
+  if(i&&m&&r&&p) return "PALM";
+  if(!i&&!m&&!r&&!p) return "FIST";
+  return "IDLE";
+}
+
+function process(result){
+  const hands=result?.landmarks||[];
+  S.hands=hands.length; $("hands").textContent=hands.length;
+  if(!hands.length){
+    if(S.gesture!=="IDLE") setGesture("IDLE");
+    drawLandmarks([]);
+    return;
+  }
+  // First detected hand controls Agnes. Mirror X so it matches the selfie camera.
+  const h=hands[0], index=h[8], middle=h[12];
+  S.x=1-index.x; S.y=index.y;
+  S.targetX=S.x; S.targetY=S.y;
+  const g=classify(h);
+  setGesture(g);
+  if(g==="TWO_FINGERS"){
+    S.platformX=1-((index.x+middle.x)/2);
+    S.platformY=(index.y+middle.y)/2;
+  }
+  drawLandmarks(hands);
+}
+
+function setGesture(g){
+  if(g===S.gesture) return;
+  S.gesture=g; S.stateAt=performance.now();
+  $("gname").textContent=g;
+  const desc={
+    IDLE:"Waiting for a hand.",
+    POINT:"Agnes follows your index finger.",
+    PINCH:"Grab mode — move your hand.",
+    PALM:"Happy reaction / wave.",
+    FIST:"Alert reaction.",
+    PEACE:"Excited bounce.",
+    TWO_FINGERS:"Climb mode — Agnes is finding your finger platform."
+  };
+  $("gdesc").textContent=desc[g]||"Gesture detected.";
+  $("anim").textContent=g;
+  if(g==="TWO_FINGERS"){S.sit=false;toast("TWO-FINGER PLATFORM DETECTED");}
+  if(g==="PINCH") toast("AGNES GRABBED");
+}
+
+function drawLandmarks(hands){
+  lctx.clearRect(0,0,innerWidth,innerHeight);
+  if(!hands.length) return;
+  lctx.lineWidth=2; lctx.strokeStyle="rgba(90,235,255,.65)"; lctx.fillStyle="rgba(255,255,255,.95)";
+  for(const h of hands){
+    for(const a of [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]]){
+      const p=h[a[0]],q=h[a[1]];
+      lctx.beginPath();lctx.moveTo((1-p.x)*innerWidth,p.y*innerHeight);lctx.lineTo((1-q.x)*innerWidth,q.y*innerHeight);lctx.stroke();
+    }
+    for(const p of h){lctx.beginPath();lctx.arc((1-p.x)*innerWidth,p.y*innerHeight,3,0,Math.PI*2);lctx.fill()}
+  }
+}
+
+function infer(now){
+  if(!S.tracker||!S.camera||video.readyState<2) return;
+  if(video.currentTime===S.lastVideoTime || now-S.lastInfer<34) return;
+  S.lastVideoTime=video.currentTime; S.lastInfer=now;
+  try{process(S.tracker.detectForVideo(video,Math.round(now)))}catch(e){console.warn("vision frame skipped",e)}
+}
+
+function lerp(a,b,t){return a+(b-a)*t}
+function ease(t){return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2}
+
+function drawCharacter(now){
+  ctx.clearRect(0,0,innerWidth,innerHeight);
+  if(!imageReady) return;
+  const t=now/1000;
+  const dt=Math.min(.05,(now-(drawCharacter.last||now))/1000); drawCharacter.last=now;
+  const k=1-Math.pow(.001,dt);
+
+  if(S.gesture==="TWO_FINGERS"){
+    // Climb from current position to the midpoint of index+middle.
+    const dx=S.platformX-S.charX, dy=S.platformY-S.charY;
+    const d=Math.hypot(dx,dy);
+    if(d>.035 && !S.sit){
+      S.targetCharX=S.platformX; S.targetCharY=S.platformY-.12;
+      const speed=Math.min(1,.55*dt + .018);
+      S.charX=lerp(S.charX,S.targetCharX,speed);
+      S.charY=lerp(S.charY,S.targetCharY,speed);
+    }else{
+      S.sit=true;
+      S.charX=lerp(S.charX,S.platformX,k*.8);
+      S.charY=lerp(S.charY,S.platformY-.105,k*.8);
+    }
+  }else{
+    S.sit=false;
+    const targetX = (S.gesture==="PINCH"||S.gesture==="POINT") ? S.targetX : .5;
+    const targetY = (S.gesture==="PINCH"||S.gesture==="POINT") ? S.targetY-.12 : .62;
+    S.charX=lerp(S.charX,targetX,k*.9);
+    S.charY=lerp(S.charY,targetY,k*.9);
+  }
+
+  let scale=1, rot=0, sx=1, sy=1, bob=0;
+  const age=(now-S.stateAt)/1000;
+  if(S.gesture==="IDLE"){
+    bob=Math.sin(t*2.1)*.012; sx=1+.018*Math.sin(t*2.1); sy=1-.018*Math.sin(t*2.1);
+  }else if(S.gesture==="POINT"){
+    rot=lerp(0,.10,Math.min(age*2,1)); bob=Math.sin(t*7)*.006;
+  }else if(S.gesture==="PINCH"){
+    scale=1.05; sx=1.06; sy=.94; bob=Math.sin(t*9)*.012;
+  }else if(S.gesture==="PALM"){
+    rot=Math.sin(t*8)*.12; bob=Math.abs(Math.sin(t*5))*-.025; scale=1.04;
+  }else if(S.gesture==="FIST"){
+    rot=Math.sin(t*30)*.035; scale=1.02+.03*Math.exp(-age*4);
+  }else if(S.gesture==="PEACE"){
+    const b=Math.abs(Math.sin(t*6)); bob=-b*.04; scale=1+.06*b; rot=Math.sin(t*6)*.05;
+  }else if(S.gesture==="TWO_FINGERS"){
+    if(!S.sit){ bob=Math.sin(t*12)*.018; rot=Math.sin(t*10)*.07; }
+    else { bob=Math.sin(t*2.5)*.008; sx=1.03; sy=.97; rot=Math.sin(t*1.8)*.025; }
+  }
+
+  // Tiny shadow under Agnes; fades while she is climbing.
+  const shAlpha=S.gesture==="TWO_FINGERS"&&!S.sit?.12:.22;
+  const charH=Math.min(175,Math.max(115,innerHeight*.20));
+  const charW=charH*(img.width/img.height);
+  const x=S.charX*innerWidth, y=S.charY*innerHeight+bob*innerHeight;
+  ctx.save();
+  ctx.globalAlpha=shAlpha;
+  ctx.fillStyle="#000";
+  ctx.beginPath();ctx.ellipse(x,y+charH*.47,charW*.25,7,0,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(rot);
+  ctx.scale(scale*sx,scale*sy);
+  ctx.imageSmoothingEnabled=true;
+  ctx.drawImage(img,-charW/2,-charH/2,charW,charH);
+  ctx.restore();
+}
+
+function loop(now){
+  requestAnimationFrame(loop);
+  infer(now); drawCharacter(now);
+  S.fpsFrames++;
+  if(now-S.fpsAt>700){S.fps=Math.round(S.fpsFrames*1000/(now-S.fpsAt));S.fpsFrames=0;S.fpsAt=now;$("fps").textContent=S.fps}
+  if(now-S.toastAt>1300)$("toast").classList.remove("show");
+}
+requestAnimationFrame(loop);
+
+$("startbtn").addEventListener("click",async()=>{
+  $("startbtn").disabled=true; $("startmsg").textContent="Starting camera…";
+  try{
+    await startCamera();
+    hideStart();
+    $("startmsg").textContent="Camera active.";
+    // Vision loads AFTER camera is visible. It can never block camera startup.
+    loadVision();
+  }catch(e){
+    $("startbtn").disabled=false;
+    showFatal(e.message||String(e));
+  }
+});
+</script>
+</body>
+</html>
